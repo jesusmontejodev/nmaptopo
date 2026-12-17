@@ -1,0 +1,7 @@
+.env
+.venv/
+scans/
+__pycache__/
+node_modules/
+scan-*.xml
+rust/target/

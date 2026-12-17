@@ -1,0 +1,5 @@
+<nmaprun><host><status state="up"/><address addr="192.168.1.10" addrtype="ipv4"/><hostnames><hostname name="web01"/></hostnames>
+<ports><port protocol="tcp" portid="80"><state state="open"/><service name="http" product="nginx" version="1.18"/></port><port protocol="tcp" portid="23"><state state="open"/><service name="telnet"/></port></ports>
+<os><osmatch name="Linux 3.2"/></os><trace><hop ttl="1" ipaddr="192.168.1.1"/><hop ttl="2" ipaddr="10.0.0.1"/></trace></host>
+<host><status state="up"/><address addr="192.168.1.11" addrtype="ipv4"/><ports><port protocol="tcp" portid="3306"><state state="open"/><service name="mysql"/></port></ports>
+<trace><hop ttl="1" ipaddr="192.168.1.1"/><hop ttl="2" ipaddr="10.0.0.1"/></trace></host></nmaprun>

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Topología nmap (ejemplo)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px system-ui,sans-serif;background:#0f1419;color:#e6e6e6;display:grid;grid-template-columns:1fr 360px;grid-template-rows:auto 1fr;height:100vh}
+header{grid-column:1/3;display:flex;gap:8px;align-items:center;padding:10px 14px;background:#161d26;border-bottom:1px solid #263040;flex-wrap:wrap}
+input,select,button{background:#0f1419;color:#e6e6e6;border:1px solid #33425a;border-radius:6px;padding:7px 10px;font:inherit}
+button{background:#2563eb;border-color:#2563eb;cursor:pointer}button:disabled{opacity:.5}button.sec{background:#0f1419;border-color:#33425a}
+#cy{background:#0f1419}aside{background:#161d26;border-left:1px solid #263040;overflow:auto;display:flex;flex-direction:column}
+section{padding:12px 14px;border-bottom:1px solid #263040}h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#8aa0bd}
+.big{font-size:34px;font-weight:700}.mut{color:#8aa0bd;font-size:12px}.f{margin:4px 0;padding-left:8px;border-left:3px solid #33425a}
+#chat{flex:1;display:flex;flex-direction:column;min-height:240px}#msgs{flex:1;overflow:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.m{padding:7px 10px;border-radius:8px;white-space:pre-wrap}.u{background:#1e3a8a;align-self:flex-end}.a{background:#1f2937}
+#cr{display:flex;gap:6px}#cr input{flex:1}#st{color:#8aa0bd;margin-left:8px}
+</style></head><body>
+<header>
+ <b>Topología nmap</b>
+ <input id="obj" placeholder="192.168.1.0/24 o scanme.nmap.org" size="30">
+ <select id="per"><option value="rapido">Rápido</option><option value="servicios">Servicios (-sV)</option><option value="completo">Completo (-sV -O, requiere root)</option></select>
+ <button id="go">Escanear</button>
+ <label class="mut">o XML: <input id="xml" type="file" accept=".xml"></label>
+ <span id="st"></span>
+</header>
+<div id="cy"></div>
+<aside>
+ <section><h3>Probabilidad de fallo de la infraestructura</h3><div class="big" id="gp">—</div>
+  <div class="mut" id="gd">Heurística explicable, no estadística real.</div></section>
+ <section><h3>Detalle</h3><div id="det" class="mut">Haz clic en un nodo.</div></section>
+ <section id="chat"><h3>Asistente</h3><div id="msgs"></div>
+  <div id="cr"><input id="q" placeholder="¿Qué debería arreglar primero?"><button id="ask">Enviar</button></div></section>
+</aside>
+<script src="static/cytoscape.min.js"></script>
+<script>
+let cy,ID=null,DATA=null,hist=[];
+const $=s=>document.querySelector(s);
+const col=p=>p>=.5?'#ef4444':p>=.25?'#f59e0b':p>0?'#eab308':'#22c55e';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function dibujar(d){
+  DATA=d;const els=[];
+  for(const [ip,h] of Object.entries(d.hosts)){const r=d.riesgo[ip];
+    els.push({data:{id:ip,label:(h.nombre||ip)+(h.origen?'':'\n'+Math.round(r.prob*100)+'%'),p:r.prob,origen:!!h.origen,inter:!!h.intermedio}});}
+  d.aristas.forEach(([a,b],i)=>els.push({data:{id:'e'+i,source:a,target:b}}));
+  cy&&cy.destroy();
+  cy=cytoscape({container:$('#cy'),elements:els,wheelSensitivity:.3,
+   style:[{selector:'node',style:{label:'data(label)','text-wrap':'wrap',color:'#e6e6e6','font-size':10,'text-valign':'bottom','text-margin-y':4,
+     'background-color':e=>e.data('origen')?'#60a5fa':col(e.data('p')),width:e=>26+e.data('p')*30,height:e=>26+e.data('p')*30,'border-width':e=>e.data('inter')?2:0,'border-color':'#8aa0bd','border-style':'dashed'}},
+    {selector:'edge',style:{width:1.5,'line-color':'#33425a','target-arrow-shape':'triangle','target-arrow-color':'#33425a','curve-style':'bezier'}},
+    {selector:'node:selected',style:{'border-width':3,'border-color':'#fff'}}],
+   layout:{name:'breadthfirst',roots:['scanner'],directed:true,spacingFactor:1.3,animate:false}});
+  cy.on('tap','node',e=>detalle(e.target.id()));
+  const g=d.global;$('#gp').textContent=Math.round(g.prob_infraestructura*100)+'%';$('#gp').style.color=col(g.prob_infraestructura);
+  $('#gd').textContent=`Promedio por host: ${Math.round(g.prob_promedio*100)}%. Más críticos: ${g.criticos.join(', ')||'ninguno'}.`;
+}
+function detalle(ip){const h=DATA.hosts[ip],r=DATA.riesgo[ip];if(h.origen){$('#det').textContent='Tu equipo (origen del escaneo).';return}
+  $('#det').innerHTML=`<b>${esc(h.nombre||ip)}</b> <span class="mut">${esc(h.nombre?ip:'')}</span><br>
+  <span style="color:${col(r.prob)};font-size:22px;font-weight:700">${Math.round(r.prob*100)}%</span> prob. de fallo<br>
+  <div class="mut">${esc(h.so||'SO desconocido')} ${esc(h.fabricante)}</div>
+  <h3 style="margin-top:10px">Por qué</h3>${r.factores.map(f=>`<div class="f">+${Math.round(f.p*100)}% ${esc(f.motivo)}</div>`).join('')||'<div class="mut">Sin factores de riesgo detectados.</div>'}
+  <h3 style="margin-top:10px">Puertos</h3>${h.puertos.map(p=>`<div>${p.puerto}/${p.proto} ${esc(p.servicio)} <span class="mut">${esc(p.producto)}</span></div>`).join('')||'<div class="mut">Ninguno abierto</div>'}
+  ${r.impacto?`<h3 style="margin-top:10px">Si cae, se pierde acceso a</h3><div class="mut">${r.dependientes.map(esc).join(', ')}</div>`:''}`;}
+async function esperar(id){ID=id;$('#st').textContent='Escaneando…';
+  for(;;){const r=await (await fetch('/api/scan/'+id)).json();
+    if(r.estado==='listo'){$('#st').textContent='Listo: '+r.objetivo+(r.aviso?' — '+r.aviso:'');dibujar(r.datos);break}
+    if(r.estado==='error'){$('#st').textContent='Error: '+r.error;break}
+    await new Promise(s=>setTimeout(s,1500));}
+  $('#go').disabled=false;}
+$('#go').onclick=async()=>{$('#go').disabled=true;
+  const r=await fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({objetivo:$('#obj').value,perfil:$('#per').value})});
+  const j=await r.json();if(!r.ok){$('#st').textContent=j.error;$('#go').disabled=false;return}esperar(j.id);};
+$('#xml').onchange=async e=>{const f=new FormData();f.append('xml',e.target.files[0]);
+  const r=await fetch('/api/upload',{method:'POST',body:f});const j=await r.json();r.ok?esperar(j.id):$('#st').textContent=j.error;};
+function msg(t,c){const d=document.createElement('div');d.className='m '+c;d.textContent=t;$('#msgs').append(d);$('#msgs').scrollTop=1e9;}
+async function preguntar(){if(!ID){const q=$('#q').value.trim();if(q){$('#q').value='';msg(q,'u');msg('(Ejemplo) Arregla primero files: SMB+FTP en Windows 2008 es lo más riesgoso, y router es punto único de fallo.','a');}return}const q=$('#q').value.trim();if(!q)return;if(!ID)return msg('Primero haz un escaneo.','a');
+  $('#q').value='';msg(q,'u');
+  const r=await fetch('/api/asistente',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:ID,pregunta:q,historial:hist})});
+  const j=await r.json();const t=j.respuesta||('⚠ '+j.error);msg(t,'a');if(j.respuesta){hist.push({role:'user',content:q},{role:'assistant',content:t})}}
+$('#ask').onclick=preguntar;$('#q').onkeydown=e=>e.key==='Enter'&&preguntar();
+const DEMO={"hosts": {"192.168.1.1": {"ip": "192.168.1.1", "nombre": "router", "mac": "AA:BB:CC:00:00:01", "fabricante": "TP-Link", "so": "Linux 3.2", "puertos": [{"puerto": 80, "proto": "tcp", "servicio": "http", "producto": "lighttpd"}, {"puerto": 23, "proto": "tcp", "servicio": "telnet", "producto": ""}], "saltos": []}, "192.168.1.2": {"ip": "192.168.1.2", "nombre": "switch-core", "mac": "", "fabricante": "", "so": "Linux 5.15", "puertos": [{"puerto": 22, "proto": "tcp", "servicio": "ssh", "producto": "OpenSSH 8.9"}, {"puerto": 161, "proto": "tcp", "servicio": "snmp", "producto": ""}], "saltos": ["192.168.1.1"]}, "192.168.1.10": {"ip": "192.168.1.10", "nombre": "web01", "mac": "", "fabricante": "", "so": "Linux 5.15", "puertos": [{"puerto": 80, "proto": "tcp", "servicio": "http", "producto": "nginx 1.18"}, {"puerto": 443, "proto": "tcp", "servicio": "https", "producto": "nginx 1.18"}, {"puerto": 22, "proto": "tcp", "servicio": "ssh", "producto": "OpenSSH"}], "saltos": ["192.168.1.1", "192.168.1.2"]}, "192.168.1.11": {"ip": "192.168.1.11", "nombre": "db01", "mac": "", "fabricante": "", "so": "Linux 4.19", "puertos": [{"puerto": 3306, "proto": "tcp", "servicio": "mysql", "producto": "MySQL 5.7"}, {"puerto": 22, "proto": "tcp", "servicio": "ssh", "producto": "OpenSSH"}], "saltos": ["192.168.1.1", "192.168.1.2"]}, "192.168.1.12": {"ip": "192.168.1.12", "nombre": "files", "mac": "", "fabricante": "", "so": "Windows Server 2008", "puertos": [{"puerto": 445, "proto": "tcp", "servicio": "microsoft-ds", "producto": "Samba"}, {"puerto": 21, "proto": "tcp", "servicio": "ftp", "producto": "vsftpd"}, {"puerto": 139, "proto": "tcp", "servicio": "netbios-ssn", "producto": ""}], "saltos": ["192.168.1.1", "192.168.1.2"]}, "192.168.1.20": {"ip": "192.168.1.20", "nombre": "cam-lobby", "mac": "", "fabricante": "", "so": "", "puertos": [{"puerto": 80, "proto": "tcp", "servicio": "http", "producto": ""}], "saltos": ["192.168.1.1"]}, "192.168.1.30": {"ip": "192.168.1.30", "nombre": "laptop-ana", "mac": "", "fabricante": "", "so": "", "puertos": [], "saltos": ["192.168.1.1"]}, "scanner": {"ip": "scanner", "nombre": "Tu equipo", "mac": "", "fabricante": "", "so": "", "puertos": [], "saltos": [], "origen": true}}, "aristas": [["192.168.1.1", "192.168.1.2"], ["192.168.1.1", "192.168.1.20"], ["192.168.1.1", "192.168.1.30"], ["192.168.1.2", "192.168.1.10"], ["192.168.1.2", "192.168.1.11"], ["192.168.1.2", "192.168.1.12"], ["scanner", "192.168.1.1"]], "riesgo": {"192.168.1.1": {"prob": 0.624, "factores": [{"p": 0.3, "motivo": "Telnet abierto (sin cifrado) (:23)"}, {"p": 0.3, "motivo": "Sistema operativo obsoleto (Linux 3.2)"}, {"p": 0.2, "motivo": "Punto único de fallo: 6 equipo(s) dependen de él"}, {"p": 0.04, "motivo": "Servicio HTTP sin TLS (:80)"}], "impacto": 6, "dependientes": ["192.168.1.10", "192.168.1.11", "192.168.1.12", "192.168.1.2", "192.168.1.20", "192.168.1.30"]}, "192.168.1.2": {"prob": 0.208, "factores": [{"p": 0.12, "motivo": "Punto único de fallo: 3 equipo(s) dependen de él"}, {"p": 0.1, "motivo": "SNMP expuesto (:161)"}], "impacto": 3, "dependientes": ["192.168.1.10", "192.168.1.11", "192.168.1.12"]}, "192.168.1.10": {"prob": 0.04, "factores": [{"p": 0.04, "motivo": "Servicio HTTP sin TLS (:80)"}], "impacto": 0, "dependientes": []}, "192.168.1.11": {"prob": 0.12, "factores": [{"p": 0.12, "motivo": "Base de datos MySQL accesible en red (:3306)"}], "impacto": 0, "dependientes": []}, "192.168.1.12": {"prob": 0.606, "factores": [{"p": 0.3, "motivo": "Sistema operativo obsoleto (Windows Server 2008)"}, {"p": 0.22, "motivo": "SMB expuesto (:445)"}, {"p": 0.18, "motivo": "FTP abierto (credenciales en claro) (:21)"}, {"p": 0.12, "motivo": "NetBIOS expuesto (:139)"}], "impacto": 0, "dependientes": []}, "192.168.1.20": {"prob": 0.04, "factores": [{"p": 0.04, "motivo": "Servicio HTTP sin TLS (:80)"}], "impacto": 0, "dependientes": []}, "192.168.1.30": {"prob": 0.0, "factores": [], "impacto": 0, "dependientes": []}, "scanner": {"prob": 0.0, "factores": [], "impacto": 0, "dependientes": []}}, "global": {"prob_infraestructura": 0.905, "prob_promedio": 0.234, "criticos": ["192.168.1.1", "192.168.1.2", "192.168.1.12", "192.168.1.11", "192.168.1.10"]}};
+$('#st').textContent='Ejemplo estático (datos de muestra)';$('#obj').value='192.168.1.0/24';dibujar(DEMO);detalle('192.168.1.12');
+msg('Modo ejemplo: el asistente real necesita el servidor Flask y OPENAI_API_KEY.','a');
+</script></body></html>

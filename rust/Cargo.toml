@@ -1,0 +1,16 @@
+[package]
+name = "nmaptopo"
+version = "0.1.0"
+edition = "2021"
+description = "Dibuja en la terminal la topología de un escaneo nmap, en vivo, con % de riesgo"
+license = "MIT"
+
+[dependencies]
+crossterm = "0.28"
+roxmltree = "0.20"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
+codegen-units = 1

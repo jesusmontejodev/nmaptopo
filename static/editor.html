@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Editor de sprites para terminal</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:13px system-ui,sans-serif;background:#1b1f24;color:#e6e6e6;display:grid;grid-template-columns:250px 1fr 340px;grid-template-rows:auto 1fr;height:100vh}
+header{grid-column:1/4;padding:8px 14px;background:#161d26;border-bottom:1px solid #263040;display:flex;gap:14px;align-items:baseline}
+header b{font-size:15px}header span{color:#8aa0bd}
+aside{background:#161d26;overflow:auto;padding:10px 12px}
+#izq{border-right:1px solid #263040}#der{border-left:1px solid #263040}
+h3{margin:14px 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#8aa0bd}h3:first-child{margin-top:0}
+button,input,select,textarea{background:#0f1419;color:#e6e6e6;border:1px solid #33425a;border-radius:5px;padding:5px 8px;font:inherit}
+button{cursor:pointer}button:hover{border-color:#5b7aa6}button.on{background:#2563eb;border-color:#2563eb}
+.fila{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin:4px 0}
+input[type=number]{width:58px}input[type=range]{width:120px;padding:0}
+#centro{overflow:auto;padding:24px;background:#22272e;display:flex;align-items:flex-start;justify-content:flex-start}
+#grid{display:grid;gap:0;background:#303030;outline:1px solid #000;flex:none;user-select:none;touch-action:none}
+.c{display:flex;align-items:center;justify-content:center;font-family:"DejaVu Sans Mono",Menlo,Consolas,monospace;overflow:hidden;line-height:1}
+.g .c{box-shadow:inset 0 0 0 .5px rgba(255,255,255,.13)}
+.tr{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.07) 0 3px,transparent 3px 8px)}
+.cur{outline:2px solid #fff;outline-offset:-2px;z-index:1}.pv{filter:brightness(1.5)}
+.sw{width:22px;height:22px;border-radius:3px;border:1px solid #000;cursor:pointer;padding:0}
+.sw.sel{outline:2px solid #fff}
+#p256{display:none;grid-template-columns:repeat(24,1fr);gap:1px;margin-top:6px}#p256 .sw{width:100%;height:9px;border-radius:0;border:0}
+.chip{display:flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid #33425a;border-radius:5px;cursor:pointer}.chip.on{border-color:#fff}
+.chip i{width:18px;height:18px;border:1px solid #000;display:inline-block}
+#pre{margin:0;padding:12px;font:14px/18px "DejaVu Sans Mono",Menlo,Consolas,monospace;background:#303030;border:1px solid #000;overflow:auto;white-space:pre}
+#pre span{display:inline-block;width:8.43px;height:18px}
+textarea{width:100%;height:150px;font:12px monospace;resize:vertical}.mut{color:#8aa0bd;font-size:12px}
+</style></head><body>
+<header><b>Editor de sprites para terminal</b><span>1 pixel = 1 carácter · cada celda lleva color de fondo y, si quieres, una letra</span></header>
+
+<aside id="izq">
+ <h3>Herramienta</h3>
+ <div class="fila" id="tools"></div>
+ <div class="mut" id="ayuda"></div>
+ <h3>Colores (xterm-256)</h3>
+ <div class="fila"><div class="chip on" id="chBg"><i></i>Relleno <b></b></div><div class="chip" id="chFg"><i></i>Texto <b></b></div></div>
+ <div class="fila" id="fav"></div>
+ <div class="fila"><button id="b256">Paleta completa</button><input id="idx" type="number" min="0" max="255" placeholder="0-255"></div>
+ <div id="p256"></div>
+ <h3>Lienzo</h3>
+ <div class="fila">Ancho <input id="w" type="number" min="1" max="48"> Alto <input id="h" type="number" min="1" max="40"> <button id="aplicar">Aplicar</button></div>
+ <div class="fila">Zoom <input id="zoom" type="range" min="1" max="6" step="0.5"></div>
+ <div class="fila"><label><input id="rej" type="checkbox"> Rejilla</label></div>
+ <div class="fila">Fondo de la terminal <input id="term" type="number" min="0" max="255" style="width:60px"></div>
+ <h3>Plantillas</h3>
+ <div class="fila"><select id="tpl"></select><button id="cargaTpl">Cargar</button></div>
+ <div class="fila"><button id="undo">Deshacer</button><button id="redo">Rehacer</button><button id="limpiar">Limpiar</button></div>
+</aside>
+
+<section id="centro"><div id="grid" class="g"></div></section>
+
+<aside id="der">
+ <h3>Vista previa (fuente monoespaciada real)</h3>
+ <pre id="pre"></pre>
+ <div class="mut">Así se verá en la terminal: las celdas son más altas que anchas.</div>
+ <h3>Exportar</h3>
+ <div class="fila"><button data-f="sprite">Sprite (JS)</button><button data-f="json">JSON</button><button data-f="ansi">ANSI</button></div>
+ <textarea id="out" spellcheck="false"></textarea>
+ <div class="fila"><button id="copiar">Copiar</button><button id="descargar">Descargar</button><button id="cargaJson">Cargar JSON pegado</button></div>
+ <div class="mut" id="nota"></div>
+</aside>
+
+<script>
+// ---------- paleta xterm-256 ----------
+const XT='000000 cd0000 00cd00 cdcd00 0000ee cd00cd 00cdcd e5e5e5 7f7f7f ff0000 00ff00 ffff00 5c5cff ff00ff 00ffff ffffff'.split(' ').map(h=>'#'+h);
+{const L=[0,95,135,175,215,255],H=n=>n.toString(16).padStart(2,'0');
+ for(let r=0;r<6;r++)for(let g=0;g<6;g++)for(let b=0;b<6;b++)XT.push('#'+H(L[r])+H(L[g])+H(L[b]));
+ for(let i=0;i<24;i++){const v=8+10*i;XT.push('#'+H(v)+H(v)+H(v))}}
+const FAV=[[16,'negro'],[236,'fondo'],[238,'gris'],[244,'gris claro'],[255,'blanco'],[27,'azul (cable)'],[40,'verde'],[220,'amarillo'],[208,'naranja'],[196,'rojo']];
+const $=s=>document.querySelector(s);
+
+// ---------- estado ----------
+const S={w:12,h:12,cells:[],zoom:2.5,term:236,tool:'lapiz',bg:16,fg:255,target:'bg',cur:null,rej:true};
+const CW=8,CH=18;                       // proporción de una celda de terminal (como en tu captura)
+const celda=()=>({b:-1,f:255,c:''});
+const nueva=(w,h)=>Array.from({length:h},()=>Array.from({length:w},celda));
+let undo=[],redo=[];
+
+// ---------- plantillas (las mismas que cli/src/sprites.js) ----------
+const MAPA={K:16,g:238,a:40,'.':-1};
+function tpl(filas,tag,fy,fx){const c=filas.map(f=>[...f].map(ch=>({b:MAPA[ch],f:255,c:''})));
+  if(tag){const y=fy??c.length-1,x0=fx??Math.floor((c[0].length-tag.length)/2);[...tag].forEach((ch,i)=>c[y][x0+i].c=ch)}return c}
+const TPL={
+ 'PC 12x12 (pc)':()=>tpl(['............','............','............','...KKKKK....','...KaaKK....','..KKKKKK....','............','............','............','............','............','............'],'pc',5,4),
+ 'PC antiguo 4x5':()=>tpl(['KKKK','KggK','KggK','KKKK','KKKK'],'pc'),
+ 'Router 12x12 (rt)':()=>tpl(['............','............','............','...K..K.....','...KKKK.....','............','............','............','............','............','............','............'],'rt',4,3),
+ 'Router dos franjas (rt)':()=>tpl(['KKKK','KggK','KKKK','KggK','KKKK'],'rt'),
+ 'Switch 12x12 (sw)':()=>tpl(['............','............','............','............','............','...KKKKK....','...KaKaK....','............','............','............','............','............'],'sw',5,4),
+ 'Router en U (sw)':()=>tpl(['K..K','KKKK','KggK','KKKK'],'sw'),
+ 'Servidor 12x12 (sr)':()=>tpl(['............','............','............','...KKKK.....','...K.KK.....','...K.KK.....','...KKKK.....','............','............','............','............','............'],'sr',6,3),
+ 'Servidor con barra (sr)':()=>tpl(['KKKK','KgKK','KgKK','KgKK','KKKK'],'sr'),
+ 'Vacío 12x12':()=>nueva(12,12),
+ 'Vacío 4x5':()=>nueva(4,5)};
+
+// ---------- historial ----------
+const snap=()=>JSON.stringify({w:S.w,h:S.h,cells:S.cells});
+function guardar(){undo.push(snap());if(undo.length>100)undo.shift();redo=[];persistir()}
+function restaurar(j){const d=JSON.parse(j);S.w=d.w;S.h=d.h;S.cells=d.cells;todo()}
+function persistir(){try{localStorage.setItem('spriteEditor12',JSON.stringify({...S,cur:null}))}catch{}}
+
+// ---------- dibujo del lienzo ----------
+const grid=$('#grid');let divs=[];
+const cw=()=>CW*S.zoom,ch_=()=>CH*S.zoom;
+function estiloCelda(d,x,y){const c=S.cells[y][x];
+  d.className='c'+(c.b<0?' tr':'')+(S.cur&&S.cur.x===x&&S.cur.y===y?' cur':'')+(d.classList.contains('pv')?' pv':'');
+  d.style.background=c.b<0?'':XT[c.b];d.style.color=XT[c.f];d.textContent=c.c}
+function lienzo(){
+  grid.style.gridTemplateColumns=`repeat(${S.w},${cw()}px)`;grid.style.gridAutoRows=ch_()+'px';
+  grid.style.background=XT[S.term];grid.classList.toggle('g',S.rej);grid.innerHTML='';divs=[];
+  for(let y=0;y<S.h;y++)for(let x=0;x<S.w;x++){const d=document.createElement('div');d.dataset.x=x;d.dataset.y=y;
+    d.style.fontSize=(cw()/0.6*0.95)+'px';divs.push(d);grid.append(d);estiloCelda(d,x,y)}
+  vista()}
+const pintaCelda=(x,y)=>{estiloCelda(divs[y*S.w+x],x,y);vista()};
+function vista(){ // vista previa con fuente real
+  const pre=$('#pre');pre.style.background=XT[S.term];let h='';
+  for(let y=0;y<S.h;y++){for(let x=0;x<S.w;x++){const c=S.cells[y][x];
+    h+=`<span style="background:${c.b<0?'transparent':XT[c.b]};color:${XT[c.f]}">${esc(c.c||' ')}</span>`}h+='\n'}
+  pre.innerHTML=h;persistir()}
+const esc=s=>s.replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]));
+function todo(){$('#w').value=S.w;$('#h').value=S.h;$('#zoom').value=S.zoom;$('#rej').checked=S.rej;$('#term').value=S.term;lienzo();colores();exportar()}
+
+// ---------- herramientas ----------
+const TOOLS={lapiz:['Lápiz','Pinta el fondo de la celda. Arrastra para trazar.'],borrar:['Borrar','Deja la celda transparente y sin letra.'],
+ cubo:['Cubo','Rellena la zona de un mismo color.'],rect:['Rectángulo','Arrastra para rellenar un rectángulo.'],
+ gota:['Cuentagotas','Toma el color (y el de la letra) de una celda.'],texto:['Texto','Haz clic en una celda y escribe: cada letra ocupa una celda. Borrar = retroceso.']};
+for(const k in TOOLS){const b=document.createElement('button');b.textContent=TOOLS[k][0];b.dataset.t=k;b.onclick=()=>{S.tool=k;S.cur=null;herr();lienzo()};$('#tools').append(b)}
+function herr(){document.querySelectorAll('#tools button').forEach(b=>b.classList.toggle('on',b.dataset.t===S.tool));$('#ayuda').textContent=TOOLS[S.tool][1]}
+
+function relleno(x,y,nuevo){const ant=S.cells[y][x].b;if(ant===nuevo)return;const pila=[[x,y]];
+  while(pila.length){const [a,b]=pila.pop();if(a<0||b<0||a>=S.w||b>=S.h||S.cells[b][a].b!==ant)continue;S.cells[b][a].b=nuevo;pila.push([a+1,b],[a-1,b],[a,b+1],[a,b-1])}lienzo()}
+function aplica(x,y){const c=S.cells[y][x];
+  if(S.tool==='lapiz'){c.b=S.bg;pintaCelda(x,y)}
+  else if(S.tool==='borrar'){c.b=-1;c.c='';pintaCelda(x,y)}
+  else if(S.tool==='cubo'){relleno(x,y,S.bg)}
+  else if(S.tool==='gota'){if(c.b>=0)S.bg=c.b;if(c.c)S.fg=c.f;colores()}
+  else if(S.tool==='texto'){S.cur={x,y};lienzo()}}
+let arrastre=null,ini=null;
+function celdaEn(e){const el=document.elementFromPoint(e.clientX,e.clientY);return el&&el.parentNode===grid?{x:+el.dataset.x,y:+el.dataset.y}:null}
+function rectPrev(a,b,quita){for(let y=Math.min(a.y,b.y);y<=Math.max(a.y,b.y);y++)for(let x=Math.min(a.x,b.x);x<=Math.max(a.x,b.x);x++)divs[y*S.w+x].classList.toggle('pv',!quita)}
+grid.addEventListener('pointerdown',e=>{const p=celdaEn(e);if(!p)return;e.preventDefault();arrastre=true;ini=p;
+  if(S.tool==='rect'){rectPrev(p,p)}else aplica(p.x,p.y)});
+window.addEventListener('pointermove',e=>{if(!arrastre)return;const p=celdaEn(e);if(!p)return;
+  if(S.tool==='lapiz'||S.tool==='borrar')aplica(p.x,p.y);
+  else if(S.tool==='rect'){divs.forEach(d=>d.classList.remove('pv'));rectPrev(ini,p)}});
+window.addEventListener('pointerup',e=>{if(!arrastre)return;arrastre=false;const p=celdaEn(e)||ini;
+  if(S.tool==='rect'){for(let y=Math.min(ini.y,p.y);y<=Math.max(ini.y,p.y);y++)for(let x=Math.min(ini.x,p.x);x<=Math.max(ini.x,p.x);x++)S.cells[y][x].b=S.bg;lienzo()}
+  if(S.tool!=='gota'&&S.tool!=='texto')guardar();exportar()});
+window.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();$('#undo').click();return}
+  if((e.ctrlKey||e.metaKey)&&(e.key==='y'||(e.shiftKey&&e.key==='Z'))){e.preventDefault();$('#redo').click();return}
+  if(S.tool!=='texto'||!S.cur||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
+  const {x,y}=S.cur;
+  if(e.key==='Escape'){S.cur=null;lienzo()}
+  else if(e.key==='Backspace'){e.preventDefault();const nx=Math.max(0,x-1);S.cells[y][nx].c='';S.cur={x:nx,y};lienzo();guardar();exportar()}
+  else if(e.key==='ArrowRight'){S.cur={x:Math.min(S.w-1,x+1),y};lienzo()}else if(e.key==='ArrowLeft'){S.cur={x:Math.max(0,x-1),y};lienzo()}
+  else if(e.key==='ArrowDown'||e.key==='Enter'){S.cur={x,y:Math.min(S.h-1,y+1)};lienzo()}else if(e.key==='ArrowUp'){S.cur={x,y:Math.max(0,y-1)};lienzo()}
+  else if(e.key.length===1){e.preventDefault();S.cells[y][x].c=e.key;S.cells[y][x].f=S.fg;S.cur={x:Math.min(S.w-1,x+1),y};lienzo();guardar();exportar()}});
+
+// ---------- colores ----------
+function colores(){const set=(id,i)=>{$(id+' i').style.background=XT[i];$(id+' b').textContent=i};set('#chBg',S.bg);set('#chFg',S.fg);
+  $('#chBg').classList.toggle('on',S.target==='bg');$('#chFg').classList.toggle('on',S.target==='fg');
+  document.querySelectorAll('.sw').forEach(s=>s.classList.toggle('sel',+s.dataset.i===(S.target==='bg'?S.bg:S.fg)))}
+function elige(i){if(S.target==='bg')S.bg=i;else S.fg=i;colores()}
+FAV.forEach(([i,n])=>{const b=document.createElement('button');b.className='sw';b.dataset.i=i;b.title=`${i} · ${n}`;b.style.background=XT[i];b.onclick=()=>elige(i);$('#fav').append(b)});
+XT.forEach((c,i)=>{const b=document.createElement('button');b.className='sw';b.dataset.i=i;b.title=i;b.style.background=c;b.onclick=()=>elige(i);$('#p256').append(b)});
+$('#b256').onclick=()=>{const p=$('#p256');p.style.display=p.style.display==='grid'?'none':'grid'};
+$('#idx').onchange=e=>{const v=Math.max(0,Math.min(255,+e.target.value|0));elige(v)};
+$('#chBg').onclick=()=>{S.target='bg';colores()};$('#chFg').onclick=()=>{S.target='fg';colores()};
+
+// ---------- controles ----------
+$('#aplicar').onclick=()=>{const w=Math.max(1,Math.min(48,+$('#w').value|0)),h=Math.max(1,Math.min(40,+$('#h').value|0)),n=nueva(w,h);
+  for(let y=0;y<Math.min(h,S.h);y++)for(let x=0;x<Math.min(w,S.w);x++)n[y][x]=S.cells[y][x];S.w=w;S.h=h;S.cells=n;guardar();todo()};
+$('#zoom').oninput=e=>{S.zoom=+e.target.value;lienzo()};
+$('#rej').onchange=e=>{S.rej=e.target.checked;lienzo()};
+$('#term').onchange=e=>{S.term=Math.max(0,Math.min(255,+e.target.value|0));lienzo()};
+$('#undo').onclick=()=>{if(undo.length>1){redo.push(undo.pop());restaurar(undo[undo.length-1])}};
+$('#redo').onclick=()=>{if(redo.length){const j=redo.pop();undo.push(j);restaurar(j)}};
+$('#limpiar').onclick=()=>{S.cells=nueva(S.w,S.h);guardar();todo()};
+Object.keys(TPL).forEach(k=>{const o=document.createElement('option');o.textContent=k;$('#tpl').append(o)});
+$('#cargaTpl').onclick=()=>{S.cells=TPL[$('#tpl').value]();S.h=S.cells.length;S.w=S.cells[0].length;guardar();todo()};
+
+// ---------- exportar ----------
+let fmt='sprite';
+document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{fmt=b.dataset.f;exportar()});
+function letras(){const m=new Map([[16,'K'],[238,'g']]),libres='abcdefhijklmnopqrstuvwxyz';let n=0;
+  for(const f of S.cells)for(const c of f)if(c.b>=0&&!m.has(c.b))m.set(c.b,libres[n++]||'?');return m}
+function textoExport(){
+  if(fmt==='json')return JSON.stringify({w:S.w,h:S.h,cells:S.cells});
+  if(fmt==='ansi'){return S.cells.map(f=>f.map(c=>(c.b<0?'\\e[49m':`\\e[48;5;${c.b}m`)+(c.c?`\\e[38;5;${c.f}m${c.c}`:' ')).join('')+'\\e[0m').join('\n')}
+  const m=letras(),filas=S.cells.map(f=>"  '"+f.map(c=>c.b<0?'.':m.get(c.b)).join('')+"',");
+  const tx=[];S.cells.forEach((f,y)=>f.forEach((c,x)=>c.c&&tx.push(`{ x: ${x}, y: ${y}, ch: '${c.c.replace(/'/g,"\\'")}', fg: ${c.f} }`)));
+  return `// ${S.w}x${S.h} · .=transparente · `+[...m].map(([i,l])=>`${l}=${i}`).join(' ')+`\nsprite: [\n${filas.join('\n')}\n],`+(tx.length?`\ntextos: [\n  ${tx.join(',\n  ')},\n],`:'')}
+function exportar(){$('#out').value=textoExport();
+  $('#nota').textContent={sprite:'Formato de cli/src/sprites.js (K=negro 16, g=gris 238). Las letras van aparte, en "textos".',json:'Guarda todo: colores de fondo, letras y su color. Se puede volver a cargar aquí.',ansi:'Descárgalo y míralo con: cat sprite.ans (con ESC real). Aquí se muestra con \\e.'}[fmt]}
+$('#copiar').onclick=()=>navigator.clipboard.writeText($('#out').value);
+$('#descargar').onclick=()=>{let t=$('#out').value,n='sprite.'+(fmt==='sprite'?'js':fmt==='json'?'json':'ans');
+  if(fmt==='ansi')t=t.replace(/\\e/g,'\x1b')+'\n';const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t]));a.download=n;a.click()};
+$('#cargaJson').onclick=()=>{try{const d=JSON.parse($('#out').value);if(!d.cells)throw 0;S.w=d.w;S.h=d.h;S.cells=d.cells;guardar();todo()}catch{alert('Pega primero un JSON exportado desde aquí (botón JSON).')}};
+
+// ---------- arranque ----------
+try{const g=JSON.parse(localStorage.getItem('spriteEditor12')||'null');if(g&&g.cells){Object.assign(S,g,{cur:null})}else{S.cells=nueva(12,12)}}catch{S.cells=nueva(12,12)}
+undo=[snap()];herr();todo();
+</script></body></html>
